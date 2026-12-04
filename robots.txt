@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /cgi-bin
 
-Sitemap: https://energerevolutionsystem.com/sitemap.xml
+Sitemap: https://energyrevolution.vercel.app/sitemap.xml

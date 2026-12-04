@@ -253,3 +253,6 @@ tr:last-child td{border-bottom:none}
 .chip{background:var(--surface-2);border:1px solid var(--border);border-radius:999px;padding:.4em 1em;font-size:.85rem;color:var(--muted)}
 .sticky-cta{position:sticky;bottom:0;z-index:900;background:var(--surface);border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:10px;justify-content:center;box-shadow:0 -6px 18px rgba(0,0,0,.06)}
 @media (min-width:940px){ .sticky-cta{display:none} }
+
+/* Premium light palette — 2026 */
+:root,:root:not([data-theme="light"]),:root[data-theme="dark"]{color-scheme:light;--background:#fff;--surface:#fff;--surface-2:#eef2f1;--text:#16212c;--muted:#546274;--border:#e1e6e6;--shadow-sm:0 2px 10px rgba(11,37,64,.06);--shadow-md:0 10px 30px rgba(11,37,64,.10);--shadow-lg:0 20px 50px rgba(11,37,64,.16)}

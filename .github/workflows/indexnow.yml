@@ -27,7 +27,7 @@ jobs:
         env:
           CHANGED_URLS: ${{ inputs.urls }}
           BEFORE: ${{ github.event.before }}
-          HOST: energyrevolution.vercel.app
+          HOST: www.energerevolutionsystem.com
           KEY: 9af0a59d5cf34e6a03267dd09108831181524632
         run: |
           python3 - <<'PY'
@@ -47,7 +47,7 @@ jobs:
               changed = subprocess.check_output(["git","diff","--name-only","-z",before,"HEAD"]).decode().split("\0")
               previous = locations(subprocess.check_output(["git","show",before+":sitemap.xml"]))
               wanted = {origin + ("" if p=="index.html" else u.quote(p)) for p in changed if p.endswith(".html")}
-              wanted = (wanted & urls) | (urls ^ previous)
+              wanted = (wanted & urls) | {x for x in urls ^ previous if x.startswith(origin)}
           else:
               wanted = set(os.environ.get("CHANGED_URLS","").split()) or urls
           if not wanted: raise SystemExit(0)

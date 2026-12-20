@@ -15,7 +15,7 @@ jobs:
           node-version: 22
       - name: Mobile Lighthouse and sitemap checks
         env:
-          SITE: https://energyrevolution.vercel.app/
+          SITE: https://www.energerevolutionsystem.com/
         run: |
           sleep 35
           python3 - <<'PY'

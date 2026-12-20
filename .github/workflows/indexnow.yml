@@ -1,52 +1,73 @@
-name: IndexNow - submit changed URLs
+name: Notify IndexNow after publishing
 on:
+  push:
+    branches: [main]
+    paths: ['**/*.html', 'sitemap.xml']
   workflow_dispatch:
     inputs:
       urls:
-        description: 'Updated canonical URLs, one per line. Leave empty for initial sitemap submission only.'
+        description: 'Changed canonical URLs separated by spaces, or leave blank for initial sitemap sync'
         required: false
         type: string
-permissions: {}
+permissions:
+  contents: read
 concurrency:
-  group: indexnow-submission
+  group: notify-indexnow
   cancel-in-progress: false
 jobs:
   notify:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    env:
-      SITE_HOST: energyrevolution.vercel.app
-      INDEXNOW_KEY: 9af0a59d5cf34e6a03267dd09108831181524632
-      CHANGED_URLS: ${{ inputs.urls }}
+    timeout-minutes: 8
     steps:
-      - name: Verify live key and notify IndexNow
-        shell: bash
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check production content and submit changed URLs
+        env:
+          CHANGED_URLS: ${{ inputs.urls }}
+          BEFORE: ${{ github.event.before }}
+          HOST: energyrevolution.vercel.app
+          KEY: 9af0a59d5cf34e6a03267dd09108831181524632
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.parse, xml.etree.ElementTree as ET
-          host = os.environ["SITE_HOST"]
-          key = os.environ["INDEXNOW_KEY"]
-          origin = "https://" + host
-          location = origin + "/" + key + ".txt"
-          with urllib.request.urlopen(location, timeout=20) as response:
-              if response.geturl() != location or response.read(1024).decode().strip() != key:
-                  raise SystemExit("Public key not verified; deploy first.")
-          urls = os.environ.get("CHANGED_URLS", "").split()
-          if not urls:
-              with urllib.request.urlopen(origin + "/sitemap.xml", timeout=20) as response:
-                  root = ET.fromstring(response.read(5_000_000))
-              urls = [x.text.strip() for x in root.findall("{*}url/{*}loc") if x.text]
-          urls = list(dict.fromkeys(urls))
-          if not 0 < len(urls) <= 10000:
-              raise SystemExit("No valid URL list or batch too large.")
-          for url in urls:
-              p = urllib.parse.urlsplit(url)
-              if p.scheme != "https" or p.netloc != host or p.fragment:
-                  raise SystemExit("URL outside verified host: " + url)
-          body = json.dumps({"host":host,"key":key,"keyLocation":location,"urlList":urls}).encode()
-          req = urllib.request.Request("https://api.indexnow.org/indexnow", data=body, headers={"Content-Type":"application/json; charset=utf-8"}, method="POST")
-          with urllib.request.urlopen(req, timeout=30) as response:
-              print("IndexNow response:", response.status, "| URLs notified:", len(urls))
-              if response.status not in (200, 202):
-                  raise SystemExit("Unexpected response")
+          import json, os, pathlib, subprocess, time, urllib.parse as u, urllib.request as http, xml.etree.ElementTree as ET
+          host, key = os.environ["HOST"], os.environ["KEY"]
+          origin = "https://" + host + "/"
+          def read(url):
+              with http.urlopen(url, timeout=15) as r:
+                  if r.geturl() != url: raise ValueError("Unexpected redirect: " + url)
+                  return r.read(5000000)
+          def locations(xml):
+              return {x.text.strip() for x in ET.fromstring(xml).findall("{*}url/{*}loc")}
+          local = pathlib.Path("sitemap.xml").read_bytes()
+          urls = locations(local)
+          before = os.environ.get("BEFORE")
+          if before and before.strip("0"):
+              changed = subprocess.check_output(["git","diff","--name-only","-z",before,"HEAD"]).decode().split("\0")
+              previous = locations(subprocess.check_output(["git","show",before+":sitemap.xml"]))
+              wanted = {origin + ("" if p=="index.html" else u.quote(p)) for p in changed if p.endswith(".html")}
+              wanted = (wanted & urls) | (urls ^ previous)
+          else:
+              wanted = set(os.environ.get("CHANGED_URLS","").split()) or urls
+          if not wanted: raise SystemExit(0)
+          assert len(wanted)<=10000 and all(x.startswith(origin) and not u.urlsplit(x).fragment for x in wanted)
+          location = origin + key + ".txt"
+          for attempt in range(12):
+              try:
+                  assert read(location).decode().strip()==key
+                  assert read(origin+"sitemap.xml").strip()==local.strip()
+                  for url in sorted(wanted & urls):
+                      path = pathlib.Path(u.unquote(url[len(origin):]) or "index.html")
+                      assert read(url).strip()==path.read_bytes().strip(), url
+                  break
+              except Exception as e:
+                  if attempt==11: raise
+                  print("Waiting for production", str(e))
+                  time.sleep(12)
+          body=json.dumps(dict(host=host,key=key,keyLocation=location,urlList=sorted(wanted))).encode()
+          req=http.Request("https://api.indexnow.org/indexnow",data=body,headers={"Content-Type":"application/json"})
+          with http.urlopen(req,timeout=30) as response:
+              print("IndexNow",response.status,"URLs",len(wanted))
+              assert response.status in (200,202)
           PY

@@ -1,0 +1,43 @@
+name: Mobile site audit
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/mobile-audit.yml']
+permissions: {}
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Mobile Lighthouse and sitemap checks
+        env:
+          SITE: https://energyrevolution.vercel.app/
+        run: |
+          sleep 35
+          python3 - <<'PY'
+          import os, urllib.request as u, xml.etree.ElementTree as ET, concurrent.futures
+          site=os.environ['SITE']
+          def test(url):
+              assert url.startswith(site)
+              with u.urlopen(url,timeout=20) as r:
+                  html=r.read().decode()
+                  import re,json
+                  blocked='noindex' in r.headers.get('X-Robots-Tag','').lower() or bool(re.search(r'<meta[^>]+(?:robots|bingbot)[^>]+noindex',html,re.I))
+                  canonical=any(url in tag for tag in re.findall(r'<link[^>]*canonical[^>]*>',html,re.I))
+                  schemas=re.findall(r'<script[^>]+application/ld\+json[^>]*>(.*?)</script>',html,re.S)
+                  for data in schemas: json.loads(data)
+                  if blocked or not canonical or r.url!=url or not schemas or (url!=site and 'BreadcrumbList' not in html): print('REVIEW',url,blocked,canonical,r.url,len(schemas))
+                  print('CHECK',url,r.status,r.url==url,'canonical' in html,'noindex' in html.lower(),'BreadcrumbList' in html)
+          with concurrent.futures.ThreadPoolExecutor(3) as pool:
+              list(pool.map(test,[n.text for n in ET.fromstring(u.urlopen(site+'sitemap.xml').read()).findall('{*}url/{*}loc')]))
+          PY
+          npx --yes lighthouse@12.8.2 "$SITE" --only-categories=performance,seo --chrome-flags="--headless --no-sandbox" --output=json --output-path=/tmp/report.json --quiet
+          node <<'JS'
+          const r=require('/tmp/report.json'), a=r.audits;
+          console.log('METRICS',r.finalDisplayedUrl,r.categories.performance.score,r.categories.seo.score,...['largest-contentful-paint','cumulative-layout-shift','total-blocking-time','first-contentful-paint','speed-index'].map(k=>a[k].numericValue))
+          console.log('ISSUES',Object.keys(a).filter(k=>a[k].score!==null&&a[k].score<0.9).join(','))
+          JS
